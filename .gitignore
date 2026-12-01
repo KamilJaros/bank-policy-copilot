@@ -134,6 +134,8 @@ dmypy.json
 Thumbs.db
 
 # Project-specific
+evals/last_report.json
+evals/ui_review_log.jsonl
 .streamlit/
 *.local.json
 outputs/

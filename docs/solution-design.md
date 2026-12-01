@@ -7,9 +7,11 @@
 **Status:** This document describes the intended design as well as the current
 prototype. Only YAML parsing, full-section lexical retrieval, basic triage,
 selected sample-corpus rules, the Pydantic decision contract, offline extractive
-guidance, and opt-in Gemini synthesis are implemented. Definitive policy-gap
-detection, a UI, and model evaluation are planned. The sample policies are
-fictional; the prototype is not production ready.
+guidance, opt-in Gemini synthesis, a small evaluation runner, and a local
+browser review prototype are implemented. Definitive policy-gap detection and
+production audit controls are not implemented; no live model evaluation has
+been verified. The sample policies are fictional; the prototype is not
+production ready.
 
 **Target Value Propositions:**
 1. Retrieves relevant policy clauses with explicit source citations (document ID, version, section)
@@ -23,8 +25,9 @@ fictional; the prototype is not production ready.
 
 ### Target High-Level Flow Diagram
 
-The diagram includes planned vector search, synthesis, evaluation, UI and audit
-components. It is not a diagram of a fully implemented pipeline.
+The diagram includes planned vector search and production audit components.
+The implemented local UI and plaintext review log are prototypes, not a
+production deployment. This is not a diagram of a fully implemented pipeline.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -83,8 +86,8 @@ components. It is not a diagram of a fully implemented pipeline.
                 ┌──────────┴──────────┬────────────┐
                 ▼                     ▼            ▼
             ┌───────────┐      ┌──────────┐  ┌──────────┐
-            │  Streamlit│      │ Evaluation│  │ Logging /│
-            │   Review UI      │  Suite   │  │  Audit   │
+            │ Local     │      │ Evaluation│  │ Logging /│
+            │ Review UI │      │  Suite   │  │  Audit   │
             └───────────┘      └──────────┘  └──────────┘
 ```
 
@@ -174,22 +177,27 @@ class PolicyCopilotDecision(BaseModel):
     model_used: str
 ```
 
-#### 4. **Review UI** (`src/ui/`) — Planned
-- **Lightweight Interface**: Streamlit-based reviewer dashboard
-- **Decision Transparency**: Displays query, route, answer, citations, process notes
-- **Approval Workflow**: Allow analysts to approve, comment, or escalate
-- **Audit Trail**: Log all decisions for compliance review
+#### 4. **Review UI** (`src/ui/`) — Local prototype
+- **Interface**: Python standard-library HTTP server bound to `127.0.0.1`;
+  the minimal runtime does not require Streamlit or pandas.
+- **Decision Transparency**: Displays the case, route, answer, citations and
+  process notes; presets come from the fictional evaluation cases.
+- **Review Workflow**: A reviewer can approve, comment, escalate, or flag a
+  process ticket for the last evaluated case. Gemini requires explicit consent.
+- **Local Log**: Optional review records are plaintext JSONL, not an
+  authenticated or tamper-resistant compliance audit. Reviewer IDs are
+  self-declared. Use fictional, non-sensitive data only.
 
-#### 5. **LLMOps & Evaluation** — Planned
-- **Current tests**: Regression tests cover parsing, retrieval, and routing; they are not a model-quality evaluation.
-- **Metrics**:
-  - Routing accuracy (does it select the right path?)
-  - Citation precision (are citations accurate and relevant?)
-  - Hallucination detection (does the model invent facts?)
-  - Policy gap flagging (are uncovered areas correctly identified?)
-  - Latency and token cost per model
-
-- **Model Comparison**: Primary model (e.g., GPT-4o) vs. lightweight model (e.g., GPT-4o-mini) on routing/classification tasks
+#### 5. **LLMOps & Evaluation** (`evals/`)
+- A small English golden set covers all routes, selected citations, required
+  and forbidden answer terms, and uncertainty flags.
+- The runner reports per-case checks, routing accuracy, end-to-end latency,
+  request counts, and heuristic cost estimates. Its character-based cost model
+  uses illustrative, unverified rates; it is not actual token usage or billing.
+- The offline baseline is the default. Explicit model comparison sends eligible
+  queries and excerpts to Gemini; no live comparison has been verified.
+- The checks do not establish citation relevance, semantic grounding, the
+  absence of hallucinations, or definitive policy coverage.
 
 ---
 
@@ -256,7 +264,7 @@ Different tasks have different latency, cost, and precision requirements. A rout
 
 **Decision:**  
 1. Orchestrator decisions pass through Pydantic schema validation
-2. A future evaluation layer should compare model configurations on a shared test suite
+2. The evaluation runner can compare configured models on a shared small test set
 3. Future model selection should consider per-task cost/quality tradeoffs
 
 **Consequences:**
@@ -354,13 +362,15 @@ epics or a delivery schedule.
 - [x] Pydantic validation with human-review fallback
 
 ### Phase 4: Evaluation & Optimization (Weeks 4-5)
-- [ ] Build evaluation test suite (`evals/test_cases.json`)
-- [ ] Implement model comparison framework (`evals/run_evals.py`)
+- [x] Build an initial evaluation test suite (`evals/test_cases.json`)
+- [x] Implement an opt-in model comparison runner (`evals/run_evals.py`)
+- [ ] Run and validate a live model comparison with appropriate safeguards
 - [ ] Optimize prompt engineering and model selection
 
 ### Phase 5: UI & Deployment (Weeks 5-6)
-- [ ] Develop Streamlit review interface (`src/ui/app.py`)
-- [ ] Add logging and audit trails
+- [x] Develop a local browser review prototype (`src/ui/app.py`)
+- [x] Add optional plaintext local review logging
+- [ ] Implement authenticated, tamper-resistant production audit trails
 - [ ] Deploy and validate with stakeholders
 
 ---
@@ -439,7 +449,6 @@ python -m pytest -q
 
 - **RAG Systems**: Retrieval-Augmented Generation for grounded answers (Lewis et al., 2020)
 - **Pydantic**: Data validation using Python type hints (https://docs.pydantic.dev/)
-- **Streamlit**: Rapid UI development for ML workflows (https://streamlit.io/)
 - **LLMOps**: Evaluation and monitoring frameworks (Chip Huyen's LLMOps course)
 
 ---

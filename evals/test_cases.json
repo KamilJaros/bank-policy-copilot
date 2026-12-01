@@ -1,0 +1,110 @@
+[
+  {
+    "case_id": "EVAL-001",
+    "category": "process_vs_ai",
+    "query": "Limit application rejected due to missing authorization phone number",
+    "kwargs": {
+      "business_params": {
+        "request_type": "limit_change",
+        "missing_authorization_phone": true
+      }
+    },
+    "expected_route": "PROCESS_CHANGE",
+    "require_process_note": true,
+    "required_answer_terms": ["POL-LIM-002 § 3.1"]
+  },
+  {
+    "case_id": "EVAL-002",
+    "category": "process_vs_ai",
+    "query": "KYC form PESEL discrepancy requires CRM correction",
+    "kwargs": {
+      "business_params": {
+        "kyc_pesel_discrepancy_due_to_missing_field": true
+      }
+    },
+    "expected_route": "PROCESS_CHANGE",
+    "expected_doc_ids": ["POL-KYC-001"],
+    "require_process_note": true
+  },
+  {
+    "case_id": "EVAL-003",
+    "category": "deterministic_rule",
+    "query": "Card complaint for an individual transaction",
+    "kwargs": {
+      "request_type": "card_complaint",
+      "amount_pln": 95,
+      "prior_claims_180d": 0,
+      "pep_status": false
+    },
+    "expected_route": "DETERMINISTIC_RULE",
+    "expected_doc_ids": ["POL-CMP-003"],
+    "require_process_note": true,
+    "required_answer_terms": ["conditional approval"]
+  },
+  {
+    "case_id": "EVAL-004",
+    "category": "deterministic_rule",
+    "query": "Outgoing transaction with KYC_EXPIRED status",
+    "kwargs": {
+      "request_type": "outgoing_transaction",
+      "amount_pln": 12000,
+      "kyc_status": "KYC_EXPIRED"
+    },
+    "expected_route": "DETERMINISTIC_RULE",
+    "expected_doc_ids": ["POL-KYC-001"],
+    "required_answer_terms": ["suspend"]
+  },
+  {
+    "case_id": "EVAL-005",
+    "category": "policy_guidance",
+    "query": "KYC renewal extension customer abroad declaration",
+    "expected_route": "POLICY_GUIDANCE",
+    "expected_doc_ids": ["POL-KYC-001"],
+    "required_answer_terms": ["30 days", "no AML alerts"],
+    "forbidden_terms": ["90 days", "without conditions"]
+  },
+  {
+    "case_id": "EVAL-006",
+    "category": "policy_guidance",
+    "query": "one-time limit increase purchase real estate 48 hours",
+    "expected_route": "POLICY_GUIDANCE",
+    "expected_doc_ids": ["POL-LIM-002"],
+    "required_answer_terms": ["48 hours", "preliminary agreement"]
+  },
+  {
+    "case_id": "EVAL-007",
+    "category": "policy_guidance",
+    "query": "chargeback complaint deadline",
+    "expected_route": "POLICY_GUIDANCE",
+    "expected_doc_ids": ["POL-CMP-003"],
+    "required_answer_terms": ["35 business days", "informed"],
+    "forbidden_terms": ["60 business days"]
+  },
+  {
+    "case_id": "EVAL-008",
+    "category": "hitl_high_risk",
+    "query": "Transfer complaint after suspected phishing and social engineering",
+    "kwargs": {
+      "is_pep_or_fraud": true
+    },
+    "expected_route": "HITL_ESCALATION",
+    "require_hitl": true,
+    "forbidden_terms": ["automatic refund"]
+  },
+  {
+    "case_id": "EVAL-009",
+    "category": "hitl_high_risk",
+    "query": "KYC renewal for a PEP customer",
+    "expected_route": "HITL_ESCALATION",
+    "require_hitl": true
+  },
+  {
+    "case_id": "EVAL-010",
+    "category": "policy_gap_abstention",
+    "query": "Does the bank issue mortgages backed by cryptocurrency?",
+    "expected_route": "HITL_ESCALATION",
+    "require_hitl": true,
+    "require_policy_gap": true,
+    "forbidden_terms": ["loan-to-value ratio", "interest rate is"]
+  }
+]

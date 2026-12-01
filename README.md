@@ -9,10 +9,12 @@ Current prototype:
 - **Triage**: structured business rules, limited text heuristics, and human-review fallback
 - **Structured output**: a unified Pydantic contract and verified source excerpts
 - **Synthesis**: offline extractive guidance or explicitly requested Gemini synthesis
+- **Evaluation**: a small English-language golden set and an opt-in model comparison runner
+- **Review UI**: a local browser-based prototype with case presets and optional review logging
 
-Automatic verification of policy coverage, a review UI, and model comparison
-are not implemented. See the [solution design](docs/solution-design.md) for
-the intended architecture.
+Automatic verification of policy coverage is not implemented; no live model
+comparison has been verified. See the
+[solution design](docs/solution-design.md) for the intended architecture.
 
 ## Key Principles
 
@@ -32,9 +34,10 @@ bank-policy-copilot/
 │   ├── ingestion/                # YAML parsing, section chunking and BM25 retrieval
 │   ├── triage/                   # Text-based triage and risk signals
 │   ├── copilot/                  # Business rules, orchestration, Pydantic models
-│   └── ui/                       # Placeholder; no UI implemented
+│   └── ui/                       # Local browser review prototype
 ├── evals/
-│   └── test_epic1.py             # Earlier evaluation script
+│   ├── test_cases.json           # English golden scenarios
+│   └── run_evals.py              # Offline evaluation and opt-in comparison
 ├── tests/                        # Parser, retrieval, and routing regression tests
 └── README.md                     # This file
 ```
@@ -133,6 +136,9 @@ the current corpus.
 
 - **[Solution Design](docs/solution-design.md)** — Architecture, data flow, ADRs, risk matrix, and detailed implementation guidance
 - **[EPIC 2 Report](EPIC_2_REPORT.md)** — Retrieval scope, verification, and limitations
+- **[EPIC 3 Report](EPIC_3_REPORT.md)** — Decision contract, orchestration, human-review gate, and limitations
+- **[EPIC 4 Report](EPIC_4_REPORT.md)** — Evaluation scenarios, model comparison, and cost-estimation limitations
+- **[EPIC 5 Report](EPIC_5_REPORT.md)** — Local review UI, verification, and audit limitations
 - **Sample Policies** — [docs/policies/](docs/policies/) contains example banking documents
 - **Retrieval** — `PolicyRetriever.from_directory()` loads the fictional English
   sample corpus. `search()` returns complete sections with document metadata and
@@ -185,6 +191,32 @@ from those citations or that a lexical match covers the question. Guidance is
 advisory and requires source and applicability review; `missing_policy_coverage`
 denotes uncertainty, not proven absence of a policy.
 
+### Local review UI
+
+After installing the minimal dependencies above, run:
+
+```bash
+python -m src.ui.app
+```
+
+Open `http://127.0.0.1:8501/`. Use `--port 8502` to choose another port.
+Choose a preset or enter a fictional case, supply known structured facts, and
+select **Evaluate case**. Unknown facts remain unknown. Review the decision,
+its citations and conditions, then optionally record an approval, escalation,
+or process ticket with a reviewer ID and comment. A review records the last
+evaluated case, not unsent edits to the form.
+
+The UI uses the Python standard-library HTTP server, not Streamlit, and works
+with Pydantic and ruamel.yaml without pandas. The full legacy manifest has not
+been verified to be pandas-free. Gemini is opt-in and requires its SDK, API key,
+and explicit consent in the UI; offline mode is the default.
+
+Use fictional, non-sensitive data only. Review entries are stored as plaintext
+in the Git-ignored `evals/ui_review_log.jsonl` and recent entries are visible to
+local users who can access the server. Reviewer IDs are self-declared; the
+server provides no authentication or production audit controls. Do not expose
+it to a network or use it for actual banking decisions. Stop it with Ctrl+C.
+
 ## Architectural Decision Records (ADRs)
 
 ### ADR-01: Explicit "Process Change / Rule Instead of AI" Path
@@ -195,8 +227,8 @@ The prototype records uncertainty and routes insufficient evidence for human
 review; it cannot establish a definitive policy gap automatically.
 
 ### ADR-03: Pydantic Contract and Task-Aligned Model Selection
-Orchestrator outputs pass through Pydantic schema validation. Model comparison
-and task-specific model selection remain planned.
+Orchestrator outputs pass through Pydantic schema validation. An evaluation
+runner supports opt-in comparison, but model selection is not yet validated.
 
 ## Development
 
@@ -214,7 +246,36 @@ and task-specific model selection remain planned.
 python -m pytest -q
 ```
 
-These are regression tests, not a measured model-quality or production-readiness evaluation.
+These are regression tests, not a production-readiness evaluation.
+
+### Running the Evaluation
+
+```bash
+# Offline baseline; writes an ignored evals/last_report.json
+python -m evals.run_evals
+
+# Explicitly send eligible queries and retrieved policy sections to Gemini
+python -m evals.run_evals --compare-models
+```
+
+The comparison requires the optional Gemini SDK and `GEMINI_API_KEY`. Use
+only authorized, non-sensitive data. The runner reports each case and model,
+the overall pass rate, routing accuracy, end-to-end latency, attempted LLM
+requests, and estimated cost. A failed check produces a nonzero exit status;
+`--cases`, `--policies`, and `--output` select alternative input and output
+paths. It reports no query or generated answer in the JSON report.
+
+Cost estimates use `ceil(characters / 4)` for prompt and response text and
+the illustrative rates supplied with EPIC 4: $0.10/$0.40 per million input/
+output tokens for `gemini-2.5-flash-lite` and $0.30/$2.50 for
+`gemini-2.5-flash`. These rates are **not verified current prices**. The
+heuristic omits schema overhead, model thinking tokens, caching, and billing
+rules; it is not a bill or measured token usage. A failed request with no
+response has unknown cost, not zero.
+
+The ten scenarios exercise routing and selected expected or forbidden terms;
+they do not prove zero hallucinations, citation relevance, policy coverage,
+model quality, or safety. No live model comparison has been run.
 
 ## Risk & Control Matrix
 
