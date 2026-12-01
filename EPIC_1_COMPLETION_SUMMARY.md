@@ -1,5 +1,9 @@
 # 🎉 EPIC 1 COMPLETION SUMMARY
 
+> **Historical report, not current status.** The figures, file references,
+> completion claims and EPIC 2 assumptions below are outdated or unverified.
+> See [README](README.md) for the current state.
+
 **Status**: ✅ **COMPLETE**
 
 **Date Completed**: November 30, 2026

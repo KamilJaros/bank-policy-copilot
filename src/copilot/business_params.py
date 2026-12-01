@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Literal, Any
 from dataclasses import dataclass, field
 from enum import Enum
 from datetime import datetime, timedelta
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # ============================================================================
@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 class CustomerSegment(str, Enum):
     """Customer classification for routing decisions."""
     RETAIL = "retail"
+    AFFLUENT = "affluent"
     SME = "sme"
     CORPORATE = "corporate"
     HIGH_NET_WORTH = "high_net_worth"
@@ -37,6 +38,8 @@ class KYCStatus(str, Enum):
     STANDARD = "standard"
     ENHANCED = "enhanced"
     EXPIRED = "expired"
+    VERIFIED = "KYC_VERIFIED"
+    POLICY_EXPIRED = "KYC_EXPIRED"
     FAILED = "failed"
     EXEMPTED = "exempted"
 
@@ -97,8 +100,21 @@ class BusinessParameters(BaseModel):
     amount_pln: Optional[float] = Field(
         default=None,
         ge=0,
+        allow_inf_nan=False,
         description="Transaction amount in Polish Zloty"
     )
+
+    request_type: Optional[Literal[
+        "outgoing_transaction", "card_complaint", "transfer_complaint", "limit_change"
+    ]] = None
+    prior_claims_180d: Optional[int] = Field(default=None, ge=0, strict=True)
+    requested_limit_pln: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    current_daily_limit_pln: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    account_over_six_months: Optional[bool] = None
+    missing_authorization_phone: bool = False
+    kyc_pesel_discrepancy_due_to_missing_field: bool = False
+    phishing_suspected: bool = False
+    strong_customer_authentication: Optional[bool] = None
     
     # Geographic Risk
     source_country: Optional[str] = Field(
@@ -118,7 +134,7 @@ class BusinessParameters(BaseModel):
     
     # Risk Indicators
     pep_status: Optional[bool] = Field(
-        default=False,
+        default=None,
         description="Politically Exposed Person flag"
     )
     
@@ -154,6 +170,11 @@ class BusinessParameters(BaseModel):
         default=None,
         description="Policy section reference that applies (e.g., 'POL-KYC-001 § 2.2')"
     )
+
+    @field_validator("customer_segment", mode="before")
+    @classmethod
+    def normalize_customer_segment(cls, value):
+        return value.lower() if isinstance(value, str) else value
     
     class Config:
         json_schema_extra = {
@@ -183,10 +204,9 @@ class BusinessParameters(BaseModel):
 
 class PolicyThresholds(BaseModel):
     """
-    Business thresholds extracted from policies.
-    
-    Maps to concrete values referenced in bank policies.
-    Example: "Documents must be re-verified every 2 years" -> kyc_refresh_days: 730
+    Legacy configuration retained for compatibility.
+
+    The current corpus does not support custom threshold overrides.
     """
     
     # KYC Thresholds
@@ -325,6 +345,8 @@ class DeterministicDecision(BaseModel):
     
     action: Literal[
         "APPROVE",
+        "CONDITIONAL_APPROVAL",
+        "PROCESS_CHANGE",
         "ESCALATE",
         "REQUIRE_DOCUMENT_UPDATE",
         "BLOCK",

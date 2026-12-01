@@ -1,5 +1,9 @@
 # 🎉 PROJECT INITIALIZATION COMPLETE
 
+> **Historical report, not current status.** The figures, file references and
+> production-readiness claims below are outdated or unverified.
+> See [README](README.md) for the current state.
+
 ## Bank Policy Copilot - Full Foundation Delivered
 
 ```
@@ -383,7 +387,7 @@ A **production-ready foundation** for a Banking Policy & Procedure Copilot with:
 **Version:** 0.1.0  
 **Date:** 2024-11-30  
 **Status:** Foundation Complete ✅  
-**Location:** `C:\Users\kamil\OneDrive\Dokumenty\GenAI\Projekty\bank-policy-copilot`
+**Location:** Project root
 
 ---
 

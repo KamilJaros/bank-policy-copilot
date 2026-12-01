@@ -1,3 +1,7 @@
+> **Historical, unverified comparison.** Its production-readiness claims,
+> suggested rules, test figures and EPIC 2 assumptions are outdated or
+> unverified. See [README](README.md) for the current state.
+
 ================================================================================
 QUICK COMPARISON: My Approach vs Gemini's Approach
 ================================================================================

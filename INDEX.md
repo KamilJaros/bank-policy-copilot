@@ -1,5 +1,9 @@
 # 📑 Bank Policy Copilot - Complete Project Index
 
+> **Historical index, not current navigation.** Its status, figures, examples,
+> file references and production-readiness claims are outdated or unverified.
+> Start with [README](README.md) and [solution design](docs/solution-design.md).
+
 ## 🎉 EPIC 1 COMPLETE! - November 30, 2026
 
 ✅ **ALL 9 TASKS COMPLETED** (100%)

@@ -1,5 +1,9 @@
 # 📊 Comparative Analysis: My Approach vs Gemini's Approach
 
+> **Historical, unverified comparison.** This is not current project guidance.
+> Its production-readiness claims, test figures, file references and EPIC 2
+> assumptions are outdated or unverified. See [README](README.md) for the current state.
+
 **Date**: November 30, 2026  
 **Context**: EPIC 1 completion with two different architectural approaches
 
@@ -294,7 +298,7 @@ route, conf, reason = router.route(
 ```python
 # Gemini's approach naturally handles:
 - PLN currency thresholds
-- Polish days/timeframes (days roboczy vs kalendarzowy)
+- Polish days/timeframes (business days vs calendar days)
 - PEP regulations (Persons of Public Prominence)
 - Polish compliance terms
 

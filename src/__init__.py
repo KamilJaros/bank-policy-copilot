@@ -16,11 +16,15 @@ from src.copilot.schema import (
     BatchRequest,
     BatchResponse,
 )
+from src.copilot import PolicyCitation, RouteType, run_policy_copilot
 
 from src.triage.router import TriageRouter
 
 __all__ = [
     "PolicyCopilotDecision",
+    "PolicyCitation",
+    "RouteType",
+    "run_policy_copilot",
     "Citation",
     "PolicyGap",
     "ProcessImprovement",

@@ -1,5 +1,9 @@
 # EPIC 1: Banking Knowledge Corpus & Process-vs-AI Assessment
 
+> **Historical report, not current status.** The figures, file references,
+> completion claims and EPIC 2 assumptions below are outdated or unverified.
+> See [README](README.md) for the current state.
+
 **Status**: 🟡 **SUBSTANTIALLY COMPLETE** (Core architecture ready, pattern matching MVP operational)
 
 **Completion Date**: November 30, 2026

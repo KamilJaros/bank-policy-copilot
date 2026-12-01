@@ -1,11 +1,4 @@
-"""
-Test suite for Phase 2: Hybrid Routing System.
-
-Tests:
-1. DeterministicRoutingEngine: All 7 business rules
-2. HybridRoutingOrchestrator: Deterministic + LLM-based routing
-3. Schema validation: BusinessParameters, RoutingContext
-"""
+"""Regression tests for routing and legacy inputs against the current corpus."""
 
 import pytest
 import sys
@@ -58,8 +51,8 @@ def orchestrator(default_thresholds):
 class TestKYCExpiredRule:
     """Test KYC expiration rule."""
     
-    def test_kyc_expired_triggers_escalation(self, routing_engine):
-        """KYC expired should trigger ESCALATE action."""
+    def test_kyc_expired_without_transaction_context_has_no_rule(self, routing_engine):
+        """Expired status alone does not establish an outgoing transaction."""
         expired_date = (datetime.now() - timedelta(days=45)).isoformat()
         
         context = RoutingContext(
@@ -70,13 +63,9 @@ class TestKYCExpiredRule:
         )
         
         decision = routing_engine.route(context)
-        assert decision is not None
-        assert decision.action == "ESCALATE"
-        assert decision.applicable_rule == "KYC_EXPIRED_RULE"
-        assert "POL-KYC-001" in str(decision.affected_policy_sections)
+        assert decision is None
     
-    def test_kyc_pending_blocks_transactions(self, routing_engine):
-        """KYC pending should escalate."""
+    def test_kyc_pending_does_not_invent_policy_rule(self, routing_engine):
         context = RoutingContext(
             business_params=BusinessParameters(
                 kyc_status=KYCStatus.PENDING,
@@ -84,9 +73,7 @@ class TestKYCExpiredRule:
         )
         
         decision = routing_engine.route(context)
-        assert decision is not None
-        assert decision.action == "ESCALATE"
-        assert decision.applicable_rule == "KYC_PENDING_RULE"
+        assert decision is None
     
     def test_kyc_standard_no_escalation(self, routing_engine):
         """KYC standard status should not trigger rule."""
@@ -107,8 +94,7 @@ class TestKYCExpiredRule:
 class TestSanctionsRule:
     """Test sanctions matching rule."""
     
-    def test_sanctions_match_blocks_customer(self, routing_engine):
-        """Sanctions match should BLOCK action."""
+    def test_sanctions_match_requires_review(self, routing_engine):
         context = RoutingContext(
             business_params=BusinessParameters(
                 sanctions_match=True,
@@ -117,10 +103,9 @@ class TestSanctionsRule:
         
         decision = routing_engine.route(context)
         assert decision is not None
-        assert decision.action == "BLOCK"
-        assert decision.applicable_rule == "SANCTIONS_RULE"
-        # Check for "SAR" or "suspicious" in reason (case-insensitive)
-        assert any(keyword in decision.reason.lower() for keyword in ["sar", "suspicious", "block"])
+        assert decision.action == "ESCALATE"
+        assert decision.applicable_rule == "UNSUPPORTED_RISK_REVIEW"
+        assert decision.affected_policy_sections == []
 
 
 # ============================================================================
@@ -143,21 +128,12 @@ class TestPEPRule:
         assert decision is not None
         assert decision.action == "ESCALATE"
         assert decision.applicable_rule == "PEP_RULE"
-        assert "EDD" in decision.reason or "Enhanced Due Diligence" in decision.reason
+        assert decision.affected_policy_sections == ["POL-KYC-001 § 3.2"]
     
-    def test_pep_optional_no_escalation(self, routing_engine):
-        """When PEP escalation is optional, should not match."""
+    def test_pep_escalation_cannot_be_disabled(self, routing_engine):
         thresholds = PolicyThresholds(pep_requires_escalation=False)
-        engine = DeterministicRoutingEngine(thresholds)
-        
-        context = RoutingContext(
-            business_params=BusinessParameters(
-                pep_status=True,
-            )
-        )
-        
-        decision = engine.route(context)
-        assert decision is None  # PEP rule doesn't apply
+        with pytest.raises(ValueError, match="threshold overrides"):
+            DeterministicRoutingEngine(thresholds)
 
 
 # ============================================================================
@@ -167,8 +143,7 @@ class TestPEPRule:
 class TestDocumentExpiryRule:
     """Test identity document expiration rules."""
     
-    def test_document_expired_requires_update(self, routing_engine):
-        """Expired document should REQUIRE_DOCUMENT_UPDATE."""
+    def test_document_expired_has_no_unsupported_automatic_rule(self, routing_engine):
         context = RoutingContext(
             business_params=BusinessParameters(
                 document_expiry_days=-5,  # 5 days overdue
@@ -177,12 +152,9 @@ class TestDocumentExpiryRule:
         )
         
         decision = routing_engine.route(context)
-        assert decision is not None
-        assert decision.action == "REQUIRE_DOCUMENT_UPDATE"
-        assert decision.applicable_rule == "DOCUMENT_EXPIRED_RULE"
+        assert decision is None
     
-    def test_document_expiring_soon_review_required(self, routing_engine):
-        """Document expiring in 30 days should trigger REVIEW_REQUIRED."""
+    def test_document_expiring_soon_has_no_unsupported_rule(self, routing_engine):
         context = RoutingContext(
             business_params=BusinessParameters(
                 document_expiry_days=30,
@@ -190,9 +162,7 @@ class TestDocumentExpiryRule:
         )
         
         decision = routing_engine.route(context)
-        assert decision is not None
-        assert decision.action == "REVIEW_REQUIRED"
-        assert decision.applicable_rule == "DOCUMENT_EXPIRING_SOON_RULE"
+        assert decision is None
     
     def test_document_valid_no_rule(self, routing_engine):
         """Valid document should not trigger rule."""
@@ -213,8 +183,7 @@ class TestDocumentExpiryRule:
 class TestNewAccountRule:
     """Test new account enhanced scrutiny rule."""
     
-    def test_new_account_high_value_review(self, routing_engine):
-        """New account with high-value transaction should trigger review."""
+    def test_new_account_has_no_unsupported_aml_rule(self, routing_engine):
         context = RoutingContext(
             business_params=BusinessParameters(
                 account_age_days=30,  # < 90 days
@@ -227,9 +196,7 @@ class TestNewAccountRule:
         )
         
         decision = routing_engine.route(context)
-        assert decision is not None
-        assert decision.action == "REVIEW_REQUIRED"
-        assert "new account" in decision.reason.lower()
+        assert decision is None
     
     def test_mature_account_no_rule(self, routing_engine):
         """Account > 90 days old should not trigger rule."""
@@ -265,10 +232,10 @@ class TestHighRiskTransactionRule:
         decision = routing_engine.route(context)
         assert decision is not None
         assert decision.action == "ESCALATE"
-        assert decision.applicable_rule == "HIGH_RISK_TRANSACTION_RULE"
+        assert decision.applicable_rule == "UNSUPPORTED_RISK_REVIEW"
+        assert decision.affected_policy_sections == []
     
-    def test_low_value_no_escalation(self, routing_engine):
-        """Low-value transaction should not escalate."""
+    def test_low_value_high_risk_still_escalates(self, routing_engine):
         context = RoutingContext(
             business_params=BusinessParameters(
                 amount_pln=5000.0,  # < 100k high-risk threshold
@@ -277,7 +244,8 @@ class TestHighRiskTransactionRule:
         )
         
         decision = routing_engine.route(context)
-        assert decision is None  # Amount too low
+        assert decision.action == "ESCALATE"
+        assert decision.affected_policy_sections == []
 
 
 # ============================================================================
@@ -289,24 +257,20 @@ class TestInternationalTransferRule:
     
     def test_international_transfer_high_risk_country(self, routing_engine):
         """Transfer to high-risk country requires review."""
-        # Create engine with specific thresholds
-        thresholds = PolicyThresholds(
-            high_risk_countries=["KP", "IR", "SY", "CU"]
-        )
-        engine = DeterministicRoutingEngine(thresholds)
+        engine = DeterministicRoutingEngine()
         
         context = RoutingContext(
             business_params=BusinessParameters(
                 transaction_type=TransactionType.TRANSFER_INTERNATIONAL,
                 destination_country="KP",  # North Korea - high risk
+                high_risk_jurisdiction=True,
             ),
-            policy_thresholds=thresholds
         )
         
         decision = engine.route(context)
         assert decision is not None, "Should match international transfer rule"
-        assert decision.action == "REVIEW_REQUIRED"
-        assert decision.applicable_rule == "INTERNATIONAL_TRANSFER_RULE"
+        assert decision.action == "ESCALATE"
+        assert decision.applicable_rule == "UNSUPPORTED_RISK_REVIEW"
     
     def test_domestic_transfer_no_rule(self, routing_engine):
         """Domestic transfer should not trigger rule."""
@@ -337,7 +301,8 @@ class TestRulePriority:
         )
         
         decision = routing_engine.route(context)
-        assert decision.applicable_rule == "SANCTIONS_RULE"  # Not PEP
+        assert decision.applicable_rule == "UNSUPPORTED_RISK_REVIEW"
+        assert decision.action == "ESCALATE"
     
     def test_pep_before_kyc(self, routing_engine):
         """PEP should be checked before KYC."""
@@ -367,15 +332,15 @@ class TestHybridOrchestrator:
             query="Expired KYC",
             business_params=BP(
                 kyc_status=KYCStatus.EXPIRED,
+                request_type="outgoing_transaction",
+                amount_pln=5001,
                 kyc_expiry_date=(datetime.now() - timedelta(days=30)).isoformat()
             )
         )
         
-        assert decision.route == "HITL_ESCALATION"  # Escalation route
-        assert decision.escalation_required is True
-        assert decision.confidence == 0.95  # High for deterministic
-        assert decision.matched_policy_hint is not None
-        assert decision.business_params_applied is not None
+        assert decision.route == "DETERMINISTIC_RULE"
+        assert decision.requires_hitl is False
+        assert "POL-KYC-001 § 3.1" in decision.answer
     
     def test_no_match_fallback_to_llm_routing(self, orchestrator):
         """No deterministic match should fallback to LLM routing."""
@@ -385,8 +350,8 @@ class TestHybridOrchestrator:
             retrieved_snippets=[]
         )
         
-        assert decision.route in ["POLICY_GUIDANCE", "HITL_ESCALATION"]
-        assert decision.confidence <= 0.5  # Lower confidence for fallback
+        assert decision.route == "HITL_ESCALATION"
+        assert decision.requires_hitl
 
 
 # ============================================================================

@@ -4,7 +4,14 @@
 
 **Bank Policy & Procedure Copilot + Process-vs-AI Triage** is an intelligent assistant that supports banking analysts, compliance teams, and process owners in working with unstructured documentation (regulations, operational procedures, KYC/AML policies, limit tables).
 
-**Core Value Propositions:**
+**Status:** This document describes the intended design as well as the current
+prototype. Only YAML parsing, full-section lexical retrieval, basic triage,
+selected sample-corpus rules, the Pydantic decision contract, offline extractive
+guidance, and opt-in Gemini synthesis are implemented. Definitive policy-gap
+detection, a UI, and model evaluation are planned. The sample policies are
+fictional; the prototype is not production ready.
+
+**Target Value Propositions:**
 1. Retrieves relevant policy clauses with explicit source citations (document ID, version, section)
 2. Explicitly distinguishes situations where an LLM adds genuine value from cases where a **process change**, **hard rule**, or **deterministic lookup** is more reliable and simpler
 3. Flags policy gaps and ambiguous cases for explicit human review (HITL) rather than inventing unverified interpretations
@@ -14,7 +21,10 @@
 
 ## 2. Architecture and Data Flow
 
-### High-Level Flow Diagram
+### Target High-Level Flow Diagram
+
+The diagram includes planned vector search, synthesis, evaluation, UI and audit
+components. It is not a diagram of a fully implemented pipeline.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -81,21 +91,27 @@
 ### Key Components
 
 #### 1. **Ingestion & Retrieval** (`src/ingestion/`)
-- **Document Corpus**: Banking procedures, regulations, KYC/AML policies, limit tables
+- **Document Corpus**: Three fictional KYC, transaction-limit, and complaint procedures
 - **Chunking**: Split documents into sections/paragraphs while preserving headers and metadata
 - **Metadata**: Each chunk carries `doc_id`, `section`, `version`, `effective_date`
-- **Search Index**: Hybrid keyword + vector embeddings for retrieval
+- **Search Index**: In-memory BM25 lexical retrieval is implemented; vector retrieval is planned.
 
 **Responsibilities:**
 - Load and parse policy documents
-- Split into semantic units (sections, subsections, paragraphs)
+- Split into complete numbered sections, preserving their paragraphs
 - Build search indices for retrieval
 - Return snippets with full source metadata
 
+The current implementation indexes complete `# §` sections from YAML-frontmatter
+policy files. Searches return ranked sections and citation metadata, not
+generated answers. A score threshold is only a lexical heuristic: neither a
+match nor an empty result establishes policy coverage. The sample corpus and
+queries are English; retrieval does not translate between languages.
+
 #### 2. **Triage Module** (`src/triage/`)
-- **Route Classification**: Evaluates each query and selects the optimal path
-- **Process-vs-AI Logic**: Identifies when issue stems from missing form field, inconsistent status, or fixed threshold
-- **Context Analysis**: Examines query complexity, specificity, and coverage in knowledge base
+- **Route Classification**: Uses explicit structured facts, limited text signals, and human-review fallback
+- **Process-vs-AI Logic**: Identifies selected sample-corpus process issues and deterministic rules
+- **Context Analysis**: Lexical overlap is only a heuristic, not verified policy coverage
 
 **Routing Paths:**
 
@@ -103,43 +119,45 @@
 |-------|-----------|--------|
 | **DETERMINISTIC_RULE** | Query maps to a fixed rule, threshold, or lookup table | Rule definition + stakeholder recommendation |
 | **PROCESS_CHANGE** | Issue stems from flawed process (manual re-keying, missing field) | Process improvement proposal + business rationale |
-| **POLICY_GUIDANCE** | Answer found in documents with high confidence | Retrieved excerpts + citations + source metadata |
-| **HITL_ESCALATION** | Ambiguous query, conflicting rules, or policy gaps | Flagged items + missing coverage + escalation notice |
+| **POLICY_GUIDANCE** | Candidate retrieved sections match an informational query | Candidate excerpts + citations for human verification |
+| **HITL_ESCALATION** | Risk signal, incomplete case facts, or insufficient evidence | Reason for review |
 
 **Implementation Pattern:**
 ```python
-# Pseudocode
-def triage(query: str, retrieval_results: List[Snippet]) -> Route:
-    # 1. Check for deterministic patterns
-    if matches_rule_pattern(query):
+# Simplified description, not executable code
+def triage(query, business_parameters, retrieval_results):
+    if has_risk_signal(query) or has_structured_risk(business_parameters):
+        return HITL_ESCALATION  # preserve any applicable suspension instruction
+    if requires_outgoing_transaction_suspension(business_parameters):
         return DETERMINISTIC_RULE
-    
-    # 2. Check for process-smell patterns
-    if has_process_smell(query):
+    if has_documented_process_issue(business_parameters, query):
         return PROCESS_CHANGE
-    
-    # 3. Evaluate retrieval coverage
-    if high_confidence_coverage(retrieval_results):
-        return POLICY_GUIDANCE
-    
-    # 4. Default to escalation
+    if matches_complete_documented_rule(business_parameters):
+        return DETERMINISTIC_RULE
+    if is_informational_query(query) and candidate_sections_match(retrieval_results):
+        return POLICY_GUIDANCE  # applicability still needs verification
     return HITL_ESCALATION
 ```
 
 #### 3. **Copilot & Schema** (`src/copilot/`)
 - **Pydantic Contract**: `PolicyCopilotDecision` enforces consistent output structure
-- **Citation-Grounded Generation**: LLM-generated answers must cite retrieved snippets
-- **Gap Flagging**: Explicitly tracks missing policy coverage
-- **Safe Fallback**: Handles validation failures gracefully
+- **Orchestration**: Applies sample-corpus rules and retrieves structured sections.
+- **Synthesis**: Extractive offline guidance or Gemini after an explicit `mode="llm"` request.
+- **Gap Flagging**: Records uncertainty for human review, not proof of missing coverage.
+- **Validation**: Checks the output contract and verifies generated citations against retrieved text; Gemini failures escalate.
+
+The Gemini request sends the query and retrieved excerpts to an external
+provider. Only use authorized, non-sensitive data. Exact citations do not prove
+the model's answer is supported or that the retrieved material covers the query;
+human verification is essential.
 
 **PolicyCopilotDecision Schema:**
 ```python
-class Citation(BaseModel):
-    doc_id: str                  # e.g., "KYC_POLICY_v2.1"
-    section: str                 # e.g., "3.2 Identity Verification"
-    version: str                 # e.g., "2.1"
-    effective_date: str          # e.g., "2024-01-15"
-    text: str                    # Retrieved snippet text
+class PolicyCitation(BaseModel):
+    doc_id: str
+    version: str
+    section: str
+    quote: str
 
 class PolicyCopilotDecision(BaseModel):
     route: Literal[
@@ -149,19 +167,21 @@ class PolicyCopilotDecision(BaseModel):
         "HITL_ESCALATION"
     ]
     answer: str                  # Main response text
-    citations: List[Citation]    # Source references
-    missing_policy_coverage: List[str]  # Explicit gaps
-    process_improvement_note: Optional[str]  # For PROCESS_CHANGE route
+    citations: list[PolicyCitation]
+    missing_policy_coverage: str | None
+    process_improvement_note: str | None
+    requires_hitl: bool
+    model_used: str
 ```
 
-#### 4. **Review UI** (`src/ui/`)
+#### 4. **Review UI** (`src/ui/`) — Planned
 - **Lightweight Interface**: Streamlit-based reviewer dashboard
 - **Decision Transparency**: Displays query, route, answer, citations, process notes
 - **Approval Workflow**: Allow analysts to approve, comment, or escalate
 - **Audit Trail**: Log all decisions for compliance review
 
-#### 5. **LLMOps & Evaluation** (`evals/`)
-- **Test Suite**: Scenarios covering all four routes + edge cases
+#### 5. **LLMOps & Evaluation** — Planned
+- **Current tests**: Regression tests cover parsing, retrieval, and routing; they are not a model-quality evaluation.
 - **Metrics**:
   - Routing accuracy (does it select the right path?)
   - Citation precision (are citations accurate and relevant?)
@@ -191,10 +211,10 @@ Introduce explicit `PROCESS_CHANGE` and `DETERMINISTIC_RULE` classifications in 
 
 **Example:**
 ```
-Query: "What fields are required when onboarding a customer?"
-Analysis: Issue is likely missing form field in the system
+Query: "A limit application was rejected due to a missing authorization phone number"
+Analysis: The authorization channel needs to be updated
 Route: PROCESS_CHANGE
-Recommendation: "Add 'Email' field to onboarding form; update validation rules"
+Recommendation: Update the customer's authorization channel
 ```
 
 ### ADR-02: Source Citations and Explicit Policy Gap Flagging
@@ -203,7 +223,11 @@ Recommendation: "Add 'Email' field to onboarding form; update validation rules"
 In banking and compliance, an unverified interpretation of a rule can lead to operational error or regulatory non-compliance. Policy analysts need to trust that claims come from actual policy documents, not model hallucinations.
 
 **Decision:**  
-Every procedure-backed claim must link to specific document excerpts with full metadata (`doc_id`, `version`, `effective_date`, `section`). Missing coverage is explicitly flagged in `missing_policy_coverage` and may trigger `HITL_ESCALATION`.
+The target design links procedure-backed claims to document excerpts and flags
+uncertainty for human review. The current contract records `doc_id`, `version`,
+`section`, and a verbatim quote; the retriever additionally provides
+`effective_date`. Rule references without retrieved sources are labeled in the
+answer. Neither lexical retrieval nor citation matching proves coverage.
 
 **Consequences:**
 - ✅ Improves transparency and auditability
@@ -212,7 +236,7 @@ Every procedure-backed claim must link to specific document excerpts with full m
 - ⚠️ Requires well-structured document corpus with clear sections/metadata
 - ⚠️ May result in "escalation" for edge cases rather than definitive answers
 
-**Example:**
+**Illustrative future example (not a document in the current corpus):**
 ```
 Query: "What is the maximum delay for responding to a data subject access request?"
 Retrieved Citation:
@@ -221,8 +245,8 @@ Retrieved Citation:
   - Text: "Organizations must respond within 30 calendar days..."
 
 Output Route: POLICY_GUIDANCE
-Citations: [Citation(...)]
-Missing Coverage: [] (empty—policy clearly addresses this)
+Citations: [PolicyCitation(...)]
+Missing Coverage: None (subject to human verification)
 ```
 
 ### ADR-03: Pydantic Contract and Task-Aligned Model Selection
@@ -231,9 +255,9 @@ Missing Coverage: [] (empty—policy clearly addresses this)
 Different tasks have different latency, cost, and precision requirements. A routing/classification task might be handled well by a lightweight model (GPT-4o-mini, Claude-Haiku), while complex multi-section synthesis may require a larger model (GPT-4o, Claude-Opus).
 
 **Decision:**  
-1. All assistant outputs pass through Pydantic schema validation
-2. The evaluation layer compares different model configurations on a shared test suite
-3. Models are selected per-task based on cost/quality tradeoffs
+1. Orchestrator decisions pass through Pydantic schema validation
+2. A future evaluation layer should compare model configurations on a shared test suite
+3. Future model selection should consider per-task cost/quality tradeoffs
 
 **Consequences:**
 - ✅ Consistent output structure regardless of underlying model
@@ -242,7 +266,7 @@ Different tasks have different latency, cost, and precision requirements. A rout
 - ⚠️ Requires evaluation infrastructure and test coverage
 - ⚠️ Model selection decisions must be documented and regularly reviewed
 
-**Example:**
+**Illustrative future example (cost and latency are not measured):**
 ```
 Task: Routing a query to one of four paths
 Model: GPT-4o-mini (fast, cheap)
@@ -259,7 +283,11 @@ Latency: ~1500ms
 
 ## 4. Data Models
 
-### Document & Chunk Structure
+### Target Document & Chunk Structure
+
+The following is conceptual. The implemented `PolicyChunk` is a dataclass with
+`chunk_id`, `doc_id`, `title`, `version`, `effective_date`, `owner`, `section`,
+and `content`; it has no embeddings.
 
 ```python
 class PolicyDocument(BaseModel):
@@ -286,7 +314,10 @@ class Chunk(BaseModel):
     embeddings: Optional[List[float]]  # For vector search
 ```
 
-### Triage Request & Response
+### Target Triage Request & Response
+
+These are conceptual models, not the current orchestrator interface. See the
+[README](../README.md#routing-a-case) for a runnable example.
 
 ```python
 class TriageRequest(BaseModel):
@@ -304,21 +335,23 @@ class TriageResponse(BaseModel):
 
 ## 5. Implementation Guidance
 
-### Phase 1: Foundation (Weeks 1-2)
-- [ ] Set up document corpus with metadata (`docs/policies/`)
-- [ ] Implement chunking and indexing (`src/ingestion/chunker.py`)
-- [ ] Define Pydantic schema (`src/copilot/schema.py`)
-- [ ] Create basic retrieval pipeline
+The phases below are an illustrative roadmap, not a definition of the user's
+epics or a delivery schedule.
 
-### Phase 2: Triage & Routing (Weeks 2-3)
-- [ ] Implement triage heuristics (`src/triage/router.py`)
+### Phase 1: Foundation
+- [x] Set up fictional policy documents with metadata (`docs/policies/`)
+- [x] Implement section chunking and in-memory BM25 retrieval (`src/ingestion/`)
+- [x] Define Pydantic schema (`src/copilot/schema.py`)
+
+### Phase 2: Triage & Routing
+- [x] Implement initial triage and selected sample-corpus rules
 - [ ] Integrate LLM for complex routing decisions
-- [ ] Add validation and fallback handling
+- [x] Add validation and explicit human-review fallback for Gemini errors
 
 ### Phase 3: LLM Integration & Output (Weeks 3-4)
-- [ ] Citation-grounded answer generation
-- [ ] Gap flagging logic
-- [ ] Pydantic validation with safe fallback
+- [x] Offline extraction and opt-in Gemini with citation verification
+- [x] Flag uncertain coverage for human review (not definitive gap detection)
+- [x] Pydantic validation with human-review fallback
 
 ### Phase 4: Evaluation & Optimization (Weeks 4-5)
 - [ ] Build evaluation test suite (`evals/test_cases.json`)
@@ -336,17 +369,19 @@ class TriageResponse(BaseModel):
 
 | Risk / Limitation | Impact | Likelihood | Control in Solution |
 |---|---|---|---|
-| **Hallucinated policy clause or outdated version** | High | Medium | ✅ Cite specific excerpts with doc_id, section, version. Explicitly flag gaps in `missing_policy_coverage`. Never present unverified facts as certain. |
-| **Applying LLM where hard rule or process fix suffices** | Medium | Medium | ✅ `DETERMINISTIC_RULE` and `PROCESS_CHANGE` paths in triage. Process change recommendations for stakeholders. Regular evaluation of routing decisions. |
-| **Inconsistent model output format** | Medium | Low | ✅ Pydantic schema validation on all outputs. Safe fallback handling for validation errors. |
-| **PII exposure or ambiguous decision in high-risk cases** | High | Low | ✅ Restrict inputs to anonymized queries and de-identified policy documents. Enforce `HITL_ESCALATION` on ambiguity or high-risk scenarios. Manual review gate for sensitive operations. |
-| **Model drift or degradation over time** | Medium | Low | ✅ Continuous evaluation on shared test suite. Alert on metric degradation. Regular model updates and retraining. |
-| **Insufficient policy coverage or outdated documents** | High | Medium | ✅ Explicit policy gap flagging. Document version tracking. Regular policy review and update cycles. |
-| **Policy interpretation conflicts (e.g., different procedures suggest different rules)** | Medium | Medium | ✅ Flag conflicts explicitly. Route to `HITL_ESCALATION` when conflict detected. Escalation metadata includes conflicting excerpts. |
+| **Hallucinated policy clause or outdated version** | High | Medium | Target: cite source excerpts and flag gaps. Current policy hints require verification; automatic gap detection is not implemented. |
+| **Applying LLM where hard rule or process fix suffices** | Medium | Medium | Selected `DETERMINISTIC_RULE` and `PROCESS_CHANGE` paths are implemented. Broader evaluation is planned. |
+| **Inconsistent model output format** | Medium | Low | Orchestrator output uses Pydantic validation; automatic validation-error recovery is not implemented. |
+| **PII exposure or ambiguous decision in high-risk cases** | High | Low | Use anonymized input. The limited risk heuristics are not a privacy or compliance control. |
+| **Model drift or degradation over time** | Medium | Low | Target: continuous evaluation and alerts; no model evaluation service is implemented. |
+| **Insufficient policy coverage or outdated documents** | High | Medium | Target: gap detection and policy reviews. Human review remains necessary. |
+| **Policy interpretation conflicts** | Medium | Medium | Target: identify and escalate conflicts. Automatic conflict escalation is not integrated into the orchestrator. |
 
 ---
 
 ## 7. Success Criteria and Metrics
+
+The following are proposed targets, not measured current results.
 
 ### Functional Success
 - [ ] All routing paths working end-to-end (PROCESS_CHANGE, DETERMINISTIC_RULE, POLICY_GUIDANCE, HITL_ESCALATION)
@@ -376,20 +411,12 @@ class TriageResponse(BaseModel):
 
 ### Local Development
 ```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Run ingestion and indexing
-python src/ingestion/build_index.py
-
-# Run evaluation on test suite
-python evals/run_evals.py
-
-# Start UI
-streamlit run src/ui/app.py
+# See README for minimal installation instructions
+python -c "from src.ingestion import PolicyRetriever; print(PolicyRetriever.from_directory().search('KYC renewal abroad'))"
+python -m pytest -q
 ```
 
-### Production Deployment
+### Production Deployment (Planned)
 - **API Layer**: REST or GraphQL endpoint wrapping the copilot
 - **Logging & Monitoring**: Track routing decisions, latency, model cost, hallucination detection
 - **Document Updates**: Version control for policy documents; rebuild index on updates
@@ -418,5 +445,5 @@ streamlit run src/ui/app.py
 ---
 
 **Document Version**: 1.0  
-**Last Updated**: 2026-11-30  
+**Last Updated**: 2026-12-01
 **Author**: AI Solution Design Team

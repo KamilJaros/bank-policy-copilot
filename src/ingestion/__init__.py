@@ -1,11 +1,6 @@
-"""
-Ingestion module: Document loading, chunking, and indexing.
+"""Policy parsing and lexical retrieval."""
 
-Handles:
-- Document parsing
-- Semantic chunking with metadata preservation
-- Search index building
-- Retrieval
-"""
+from .parser import PolicyChunk, chunk_policy_document, load_policy_corpus
+from .retriever import PolicyRetriever
 
-__all__ = []
+__all__ = ["PolicyChunk", "PolicyRetriever", "chunk_policy_document", "load_policy_corpus"]

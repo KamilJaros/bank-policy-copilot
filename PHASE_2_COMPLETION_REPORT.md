@@ -1,5 +1,10 @@
 # 🎯 Phase 2: Hybrid Routing System - COMPLETE ✅
 
+> **Historical report about an earlier hybrid-routing experiment.** This phase
+> was incorrectly called EPIC 2; it is not the user-defined retrieval epic.
+> The old rule descriptions, test figures and completion claims are outdated or
+> unverified. See [README](README.md) for the current state.
+
 **Timeline**: 2 hours  
 **Status**: DONE  
 **Test Pass Rate**: 21/21 (100%)

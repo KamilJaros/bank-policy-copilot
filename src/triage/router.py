@@ -125,6 +125,23 @@ def match_patterns(text: str, patterns_dict: dict) -> List[MatchResult]:
 # Triage Logic
 # ============================================================================
 
+def has_risk_signal(text: str) -> bool:
+    return bool(re.search(
+        r"\b(?:pep|politically exposed|phishing|social engineering|fraud|sanctions?)\b",
+        text, re.IGNORECASE,
+    ))
+
+
+def has_process_issue(text: str) -> bool:
+    return bool(
+        not re.search(r"\b(?:not|no|without|isn't|is not)\s+missing\b", text, re.IGNORECASE)
+        and re.search(r"\blimit\b", text, re.IGNORECASE)
+        and re.search(r"\bauthori[sz]ation\b", text, re.IGNORECASE)
+        and re.search(r"\b(?:phone|telephone)\b", text, re.IGNORECASE)
+        and re.search(r"\b(?:missing|no|empty|lacks?|without)\b", text, re.IGNORECASE)
+    )
+
+
 class TriageRouter:
     """
     Routes queries to appropriate handling paths based on heuristics and content analysis.
@@ -154,56 +171,18 @@ class TriageRouter:
             reasoning: Explanation of the routing decision
         """
         
-        # Step 1: Check for deterministic rule patterns FIRST
-        rule_matches = match_patterns(query, RULE_PATTERNS)
-        rule_score = max([m.score for m in rule_matches if m.matched], default=0.0)
-        
-        # If we have rule pattern signal, check if snippets can answer it
-        if rule_score > 0.15:
-            if retrieved_snippets:
-                # Check if snippets contain numeric data that answers the rule
-                snippet_text = " ".join(retrieved_snippets).lower()
-                has_numeric = any(char.isdigit() for char in snippet_text)
-                
-                if has_numeric or any(keyword in snippet_text for keyword in 
-                                     ["days", "hours", "calendar", "within", "deadline", "maximum", "minimum", "$", "limit"]):
-                    reasoning = f"Query matches rule/threshold pattern with numeric answer in snippets (score: {rule_score:.2f})"
-                    if self.verbose:
-                        print(f"DEBUG: {reasoning}")
-                    return "DETERMINISTIC_RULE", rule_score + 0.2, reasoning
-            else:
-                # No snippets but strong rule signal
-                reasoning = f"Query matches rule/threshold pattern (score: {rule_score:.2f})"
-                if self.verbose:
-                    print(f"DEBUG: {reasoning}")
-                return "DETERMINISTIC_RULE", rule_score, reasoning
-        
-        # Step 2: Check for process smell patterns
-        process_matches = match_patterns(query, PROCESS_PATTERNS)
-        process_score = max([m.score for m in process_matches if m.matched], default=0.0)
-        
-        if process_score > 0.15:
-            reasoning = f"Query suggests process-level issue (score: {process_score:.2f})"
-            if self.verbose:
-                print(f"DEBUG: {reasoning}")
-            return "PROCESS_CHANGE", process_score, reasoning
-        
-        # Step 3: Evaluate retrieval coverage
+        text = f"{query} {context or ''}"
+        if has_risk_signal(text):
+            return "HITL_ESCALATION", 1.0, "Potential PEP, fraud, phishing or sanctions risk requires human review"
+
+        if has_process_issue(text):
+            return "PROCESS_CHANGE", 0.8, "Query describes a missing authorization phone in a limit application"
+
         if retrieved_snippets:
             coverage_score = self._evaluate_coverage(query, retrieved_snippets)
-            
             if coverage_score > 0.6:
-                reasoning = f"Policy documents provide good coverage (score: {coverage_score:.2f})"
-                if self.verbose:
-                    print(f"DEBUG: {reasoning}")
-                return "POLICY_GUIDANCE", coverage_score, reasoning
-            elif coverage_score > 0.2:
-                reasoning = f"Policy documents partially cover this topic (score: {coverage_score:.2f})"
-                if self.verbose:
-                    print(f"DEBUG: {reasoning}")
-                return "HITL_ESCALATION", coverage_score, reasoning
-        
-        # Step 4: Default to escalation
+                return "POLICY_GUIDANCE", coverage_score, "Candidate source text matches the query; verify coverage"
+
         reasoning = "Insufficient coverage or ambiguous query; escalating for manual review"
         if self.verbose:
             print(f"DEBUG: {reasoning}")
@@ -226,28 +205,15 @@ class TriageRouter:
         if not snippets:
             return 0.0
         
-        # Extract key terms from query (simple tokenization)
+        # Fraction of significant query terms found in the candidate source text.
         query_terms = set(
-            term.lower() for term in query.split()
-            if len(term) > 3 and term.lower() not in {"what", "when", "where", "which", "that", "this", "from", "with"}
+            term for term in re.findall(r"[a-z0-9]+", query.lower())
+            if len(term) > 3 and term not in {"what", "when", "where", "which", "that", "this", "from", "with", "does"}
         )
-        
-        # Check how many snippets contain key terms
-        snippets_with_coverage = 0
-        for snippet in snippets:
-            snippet_lower = snippet.lower()
-            matches = sum(1 for term in query_terms if term in snippet_lower)
-            if matches > 0:
-                snippets_with_coverage += 1
-        
-        # Coverage score: fraction of snippets that match
-        coverage = snippets_with_coverage / len(snippets)
-        
-        # Boost if all key terms found in at least one snippet
-        if all(term in " ".join(snippets).lower() for term in query_terms):
-            coverage = min(coverage + 0.2, 1.0)
-        
-        return coverage
+        if not query_terms:
+            return 0.0
+        snippet_text = " ".join(snippets).lower()
+        return sum(term in snippet_text for term in query_terms) / len(query_terms)
     
     def should_escalate(
         self,

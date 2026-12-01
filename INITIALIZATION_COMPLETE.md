@@ -1,5 +1,9 @@
 # Bank Policy Copilot - Project Initialization Complete ✅
 
+> **Historical initialization report.** Its file references, setup instructions,
+> completion statements and production-readiness claims are outdated or unverified.
+> See [README](README.md) for the current state.
+
 ## 📁 Project Structure Created
 
 ```

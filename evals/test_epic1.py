@@ -9,12 +9,6 @@ Covers all 4 routing paths:
 - HITL_ESCALATION: Ambiguous or policy gaps requiring escalation
 """
 
-from src.copilot.schema import (
-    PolicyCopilotDecision,
-    Citation,
-    PolicyGap,
-    ProcessImprovement,
-)
 from src.triage.router import TriageRouter
 
 

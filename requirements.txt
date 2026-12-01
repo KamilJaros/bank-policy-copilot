@@ -1,18 +1,17 @@
-"""
-Python project dependencies for Bank Policy Copilot.
-
-Install with: pip install -r requirements.txt
-"""
+# Python project dependencies for Bank Policy Copilot.
+# Install with: pip install -r requirements.txt
 
 # Core dependencies
 python-dotenv==1.0.0
 pydantic==2.5.0
 
 # LLM and embedding services
+google-genai>=1,<4
 openai==1.6.0
 anthropic==0.7.1
 
 # Document processing and retrieval
+ruamel.yaml==0.19.1
 langchain==0.1.0
 langchain-openai==0.0.5
 langchain-community==0.0.10

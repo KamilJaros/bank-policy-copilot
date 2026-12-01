@@ -1,5 +1,9 @@
 # Project Delivery Summary
 
+> **Historical delivery report, not current status.** The file references,
+> completion statements and production-readiness claims are outdated or unverified.
+> See [README](README.md) for the current state.
+
 ## 🎯 Objective Completed
 
 **Bank Policy & Procedure Copilot + Process-vs-AI Triage** project has been initialized with a complete foundation including architecture design, core data models, routing logic, sample policies, and integration tests.

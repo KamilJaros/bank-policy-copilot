@@ -1,5 +1,10 @@
 # 🚀 Hybrid Approach Implementation Plan
 
+> **Superseded historical plan.** Its production-readiness claims, file
+> references, proposed rules and EPIC 2 description are outdated or unverified.
+> The user-defined EPIC 2 concerns lexical retrieval with citations.
+> See [README](README.md) for the current state.
+
 **Status**: Planning  
 **Timeline**: 15-20 hours  
 **Expected Outcome**: Production-grade system with ML extensibility
@@ -240,8 +245,8 @@ class BusinessRuleEngine:
                 rule_name="KYC_EXPIRED_BLOCK",
                 confidence=1.0,
                 rationale=(
-                    f"Status KYC_EXPIRED przy transakcji {amount_pln:.2f} PLN (> 5 000 PLN) "
-                    f"→ automatyczna blokada do czasu odnowienia dokumentu"
+                    f"KYC_EXPIRED status for a transaction of {amount_pln:.2f} PLN (> 5,000 PLN) "
+                    f"→ automatic block until the document is renewed"
                 ),
                 policy_hint="POL-KYC-001 § 3.1"
             )
@@ -335,7 +340,7 @@ rules_engine = BusinessRuleEngine()
 def test_complaint_fast_track():
     """Fast-track approval for small complaints"""
     route, conf, reason, params = router.route(
-        query="Reklamacja transakcji kartowej na 95 PLN",
+        query="Card transaction complaint for 95 PLN",
         amount_pln=95.0,
         prior_claims_180d=0
     )
@@ -346,7 +351,7 @@ def test_complaint_fast_track():
 def test_kyc_expired_block():
     """Block transactions when KYC expired"""
     route, conf, reason, params = router.route(
-        query="Przelew na 10 000 PLN",
+        query="Transfer for 10,000 PLN",
         amount_pln=10000.0,
         kyc_status="KYC_EXPIRED"
     )

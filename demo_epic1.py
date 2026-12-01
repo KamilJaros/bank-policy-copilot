@@ -2,7 +2,8 @@
 """
 EPIC 1 Interactive Demo - Bank Policy Copilot Decision System
 
-Showcases all 4 routing paths with real banking scenarios.
+Historical EPIC 1 examples; the corpus, measurements and route outcomes have
+since changed. Use test_integration.py for the current offline demonstration.
 """
 
 import sys
@@ -191,33 +192,21 @@ Every routing decision is a structured object with:
   "citations": [
     {
       "doc_id": "KYC_POLICY_v2.1",
+      "version": "2.1",
       "section": "3.2.1",
-      "text": "..."
+      "quote": "..."
     }
   ],
-  "policy_gaps": [
-    {
-      "area": "...",
-      "severity": "info|warning|critical",
-      "suggested_action": "..."
-    }
-  ],
-  "process_improvement": {
-    "title": "...",
-    "affected_stakeholders": ["Operations", "IT"],
-    "estimated_effort": "low|medium|high",
-    "business_benefit": "..."
-  },
-  "confidence": 0.75,
-  "escalation_required": false,
-  "reasoning": "..."
+  "missing_policy_coverage": null,
+  "process_improvement_note": null,
+  "requires_hitl": false,
+  "model_used": "deterministic-router"
 }
 
 This structure enables:
-- 🔍 Full audit trail and citation verification
-- ⚠️ Policy gap tracking and remediation
+- 🔍 Source citation tracking
+- ⚠️ Flagging uncertain coverage for review
 - 🔄 Process improvement tracking
-- 📊 Confidence scoring for decision quality
 - 🎯 Automatic escalation workflows
     """)
 
@@ -267,6 +256,7 @@ def main():
     
     print("""
 This interactive demo showcases the EPIC 1 deliverables:
+  • Historical examples and measurements; they do not describe the current corpus
   • Banking knowledge corpus with 4 policy documents
   • Decision schema supporting structured output
   • 4-path triage router for intelligent query routing
